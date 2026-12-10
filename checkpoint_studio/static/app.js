@@ -365,7 +365,7 @@ function renderEvents() {
     <button class="event-item ${event.needs_review ? "needs-review" : ""} ${event.enabled ? "" : "disabled"}" data-event="${event.id}">
       <span class="event-color" style="background:${TYPE_COLORS[event.type]}"></span>
       <span class="event-type"><strong>${TYPE_LABELS[event.type]}</strong><span>${escapeHtml(event.page || event.section ? whereLabel(event) : "Manual")}</span></span>
-      <span class="event-description">${escapeHtml(eventDescription(event))}<small>${escapeHtml(event.source)}</small></span>
+      <span class="event-description">${event.enabled ? "" : "Ignorado · "}${escapeHtml(eventDescription(event))}<small>${escapeHtml(event.source)}</small></span>
       ${event.needs_review ? `<span class="event-warning" title="Revisar">⚠</span>` : ""}<span class="event-chevron">›</span>
     </button>`).join("");
   $$("[data-event]").forEach((button) => button.addEventListener("click", () => openEvent(button.dataset.event)));
@@ -418,6 +418,7 @@ function openEvent(id) {
   $("#event-modal-title").textContent = `${state.editingNew ? "Añadir" : "Editar"} ${TYPE_LABELS[event.type].toLowerCase()}`;
   $("#event-source").textContent = event.source || "Evento añadido manualmente";
   $("#delete-event").hidden = !state.editingNew && !event.id.startsWith("event-manual");
+  $("#ignore-event").hidden = state.editingNew || !event.enabled;
   renderEventFields();
   $("#event-modal").hidden = false;
 }
@@ -438,8 +439,22 @@ function resolveSpecies(value) {
   return { species: value.trim(), species_id: entry?.id || null, species_identifier: entry?.name || "" };
 }
 
+// Ignorar: el evento queda en la lista (apagado) pero no cuenta ni bloquea la exportación.
+function ignoreEvent() {
+  const draft = state.draft;
+  if (!draft) return;
+  const index = state.events.findIndex((candidate) => candidate.id === draft.id);
+  if (index >= 0) Object.assign(state.events[index], { enabled: false, needs_review: false });
+  state.editingNew = false;
+  state.draft = null;
+  $("#event-modal").hidden = true;
+  recalculate();
+  showToast("Evento ignorado. Puedes reactivarlo desde «Todos».");
+}
+
 function saveEvent(event) {
   event.preventDefault();
+  if (!$("#event-enabled").checked && !state.editingNew) return ignoreEvent();
   const draft = state.draft;
   const form = new FormData($("#event-form"));
   if (state.editingNew) draft.type = form.get("event-type") || draft.type;
@@ -714,6 +729,7 @@ function bindEvents() {
     if (button.dataset.close === "event-modal") closeEventModal();
     else $(`#${button.dataset.close}`).hidden = true;
   }));
+  $("#ignore-event").addEventListener("click", ignoreEvent);
   $("#delete-event").addEventListener("click", () => {
     if (!state.draft) return;
     state.events = state.events.filter((event) => event.id !== state.draft.id);
