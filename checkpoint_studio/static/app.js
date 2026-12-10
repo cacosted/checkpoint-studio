@@ -33,7 +33,7 @@ function normalize(value) {
 function projectName() {
   return (state.filename || "Proyecto Pokémon")
     .replace(/^[0-9a-f]{8}-[0-9a-f-]+_/i, "")
-    .replace(/\.(pdf|md|markdown)$/i, "")
+    .replace(/\.(pdf|md|markdown|html?)$/i, "")
     .replaceAll("_", " ");
 }
 
@@ -518,13 +518,19 @@ function loadResult(result) {
 }
 
 // Guion de Cacoscript (.md): los colores vienen en el texto, no hace falta leer el PDF.
-async function handleMarkdown(markdown, filename) {
+// El HTML exportado de Cacoscript (o de Notion) trae los colores igual que el .md.
+async function handleMarkdown(markdown, filename, format = "md") {
   $("#loading-title").textContent = "Leyendo tu guion";
   $("#loading-detail").textContent = "Leyendo colores y eventos del guion…";
   $("#loading").hidden = false;
   try {
-    const { parseGuionMarkdown } = await import("./guion-md.js");
-    loadResult(await parseGuionMarkdown(markdown, filename));
+    if (format === "html") {
+      const { parseGuionHtml } = await import("./guion-html.js");
+      loadResult(await parseGuionHtml(markdown, filename));
+    } else {
+      const { parseGuionMarkdown } = await import("./guion-md.js");
+      loadResult(await parseGuionMarkdown(markdown, filename));
+    }
   } catch (error) {
     showToast(error.message || "No se pudo leer el guion.");
   } finally {
@@ -536,6 +542,7 @@ async function handleMarkdown(markdown, filename) {
 async function handleFile(file) {
   if (!file) return;
   if (/\.(md|markdown)$/i.test(file.name)) return handleMarkdown(await file.text(), file.name);
+  if (/\.html?$/i.test(file.name)) return handleMarkdown(await file.text(), file.name, "html");
   if (file.size > 40 * 1024 * 1024) return showToast("El PDF supera el límite de 40 MB.");
   $("#loading-title").textContent = "Leyendo tu guion";
   $("#loading-detail").textContent = "Extrayendo texto, colores y eventos…";
