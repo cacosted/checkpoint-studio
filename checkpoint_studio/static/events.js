@@ -168,7 +168,9 @@ function nickname(text) {
 function captureEvent(paragraph, index, paragraphs, position, pokedex) {
   const event = baseEvent("capture", paragraph, index);
   event.color = paragraph.colors.green ? "green" : "none";
-  const matches = pokedex.findMatches(paragraph.text);
+  // La especie se busca en lo verde/naranja: un Pokémon que solo sale en un comentario sin color no cuenta.
+  const coloredMatches = paragraph.capture_text ? pokedex.findMatches(paragraph.capture_text).filter((match) => match.score >= 0.82) : [];
+  const matches = coloredMatches.length ? coloredMatches : pokedex.findMatches(paragraph.text);
   let species = matches.length ? matches.reduce((best, match) => (match.score > best.score || (match.score === best.score && match.position > best.position)) ? match : best) : null;
   let fromContext = false;
   for (const distance of [1, 2]) {
@@ -278,7 +280,15 @@ function resolveEvents(events, pokedex, paragraphs) {
       for (const member of roster) if (targets.includes(member.uid)) member.dead = true;
     } else if (event.type === "evolution") {
       let found = mentions(event.source, roster);
-      if (!found.length) {
+      // «le subí la amistad al togepi de mi hermana y evolucionó»: si antes de «evolucionó» nombra una especie
+      // que no está en el equipo, la evolución no es nuestra. Lo que va después son etapas («a metapod y luego a butterfree»).
+      const cue = normalize(event.source).split(" ").findIndex((token) => token.startsWith("evolu"));
+      const teamNames = new Set(roster.filter((member) => !member.dead).flatMap((member) => [member.species, ...member.aliases].map(normalize)));
+      const outsider = cue < 0 ? null : pokedex.findMatches(event.source)
+        .find((match) => match.score === 1 && match.position < cue && !teamNames.has(normalize(match.display)));
+      if (!found.length && outsider) {
+        event.notes.push(`Habla de un ${outsider.display} que no está en el equipo; no se asignó a nadie.`);
+      } else if (!found.length) {
         const position = event.paragraph_index || 0;
         for (const distance of [1, 2]) {
           const contextPosition = position - distance;

@@ -18,16 +18,20 @@ function decodeEntity(entity) {
   return numeric ? String.fromCodePoint(parseInt(numeric[2], numeric[1] ? 16 : 10)) : entity;
 }
 
-// Devuelve el texto plano de una línea y cuántos caracteres hay de cada color.
+// Lo que se colorea al anotar una captura: verde para la frase y naranja para especie o apodo.
+const CAPTURE_COLORS = new Set(["green", "teal", "orange"]);
+
+// Devuelve el texto plano de una línea, cuántos caracteres hay de cada color y el texto de la captura.
 export function readInline(markdown) {
   const stack = [];
   const colors = {};
   let text = "";
+  let captureText = "";
   for (const match of markdown.matchAll(TOKEN)) {
     const [token, closing, tag, attributes] = match;
     if (tag) {
       if (closing) stack.pop();
-      else stack.push(COLOR_MAP[(attributes.match(/data-color\s*=\s*"([^"]*)"/i) || [])[1]] || null);
+      else stack.push(((attributes.match(/data-color\s*=\s*"([^"]*)"/i) || [])[1] || "").toLowerCase() || null);
       continue;
     }
     let piece;
@@ -39,11 +43,13 @@ export function readInline(markdown) {
     if (!piece) continue;
     text += piece;
     if (/\S/.test(piece)) {
-      for (const color of new Set(stack.filter(Boolean))) colors[color] = (colors[color] || 0) + piece.length;
+      for (const color of new Set(stack.map((raw) => COLOR_MAP[raw]).filter(Boolean))) colors[color] = (colors[color] || 0) + piece.length;
     }
+    if (stack.some((raw) => CAPTURE_COLORS.has(raw))) captureText += piece;
+    else if (captureText && !captureText.endsWith(" ")) captureText += " ";
   }
-  text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
-  return { text, colors };
+  const clean = (value) => value.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+  return { text: clean(text), colors, captureText: clean(captureText) };
 }
 
 export function markdownParagraphs(markdown) {
@@ -55,12 +61,12 @@ export function markdownParagraphs(markdown) {
   let fence = null;
 
   function push(raw, kind) {
-    const { text, colors } = readInline(raw);
+    const { text, colors, captureText } = readInline(raw);
     if (!text) {
       current = null;
       return;
     }
-    current = { text, colors, page: Math.max(1, sectionNumber), section, kind };
+    current = { text, colors, capture_text: captureText, page: Math.max(1, sectionNumber), section, kind };
     paragraphs.push(current);
   }
 
@@ -101,6 +107,7 @@ export function markdownParagraphs(markdown) {
       const next = readInline(content);
       current.text = `${current.text} ${next.text}`.trim();
       for (const [color, count] of Object.entries(next.colors)) current.colors[color] = (current.colors[color] || 0) + count;
+      current.capture_text = `${current.capture_text} ${next.captureText}`.trim();
     } else {
       push(content, "text");
     }
